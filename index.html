@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Cat in Space — Collect Money</title>
+  <style>
+    :root{
+      --ui-bg: rgba(0,0,0,0.6);
+      --accent: #ffd166;
+      --accent-2: #06d6a0;
+      --bg: #05021a;
+      --glass: rgba(255,255,255,0.06);
+      --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body { height:100%; margin:0; background: radial-gradient(ellipse at top left,#08102a 0%, #05021a 60%, #000000 100%); color:#fff; font-family:var(--font); -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;}
+    .container { display:flex; flex-direction:column; height:100vh; gap:8px; align-items:center; justify-content:flex-start; padding:10px; box-sizing:border-box; }
+    header { width:100%; display:flex; justify-content:space-between; align-items:center; gap:10px; max-width:1100px; }
+    .hud { display:flex; gap:10px; align-items:center; background:var(--glass); padding:8px 12px; border-radius:10px; box-shadow:0 4px 14px rgba(0,0,0,0.4);}
+    .hud .money { font-weight:700; color:var(--accent); }
+    .hud .score { color:#cfcfcf; }
+    button { background:linear-gradient(180deg,#2b2b3a,#171723); border:1px solid rgba(255,255,255,0.06); color:#fff; padding:8px 12px; border-radius:8px; cursor:pointer; }
+    button:active { transform:translateY(1px); }
+    #game-wrap { flex:1; display:flex; align-items:center; justify-content:center; width:100%; max-width:1100px; position:relative; }
+    canvas { background:transparent; display:block; border-radius:12px; box-shadow: 0 8px 30px rgba(0,0,0,0.6); width:100%; height:100%; max-height:800px; }
+    /* Joystick */
+    .joystick { position:absolute; left:18px; bottom:18px; width:140px; height:140px; touch-action:none; z-index:20; }
+    .joy-base { position:absolute; inset:0; border-radius:50%; background:radial-gradient(circle at 35% 30%, rgba(255,255,255,0.04), rgba(255,255,255,0.01)); border:1px solid rgba(255,255,255,0.03); display:flex; align-items:center; justify-content:center; }
+    .joy-knob { width:56px; height:56px; border-radius:50%; background:linear-gradient(180deg,#ffd166,#ff9f1c); display:flex; align-items:center; justify-content:center; transform:translate(0,0); transition:box-shadow 0.08s; box-shadow:0 6px 18px rgba(0,0,0,0.5); }
+    .controls-hint { position:absolute; right:18px; bottom:18px; background:var(--ui-bg); padding:8px 10px; border-radius:10px; font-size:13px; color:#ddd; }
+    /* Shop modal */
+    .modal { position:fixed; inset:0; display:none; align-items:center; justify-content:center; z-index:50; }
+    .modal.show { display:flex; }
+    .modal-backdrop { position:absolute; inset:0; background:rgba(0,0,0,0.6); }
+    .modal-card { position:relative; width:360px; background:linear-gradient(180deg,#0b0b12,#12101a); padding:18px; border-radius:12px; box-shadow:0 10px 30px rgba(0,0,0,0.7); border:1px solid rgba(255,255,255,0.03); z-index:2;}
+    .shop-row { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-top:12px; }
+    .muted{ color:#bfbfbf; font-size:13px; }
+    .cat-sprite { width:36px; height:36px; display:inline-block; vertical-align:middle; transform:translateY(2px); }
+    footer { width:100%; max-width:1100px; text-align:center; color:#999; font-size:13px; padding:8px 0 0; }
+    @media (max-width:600px){
+      .joystick { left:12px; bottom:12px; width:120px; height:120px; }
+      .joy-knob { width:48px; height:48px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="hud">
+        <div class="money">💰 <span id="money">0</span></div>
+        <div class="score">⭐ <span id="score">0</span></div>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <button id="shopBtn">Shop</button>
+        <div style="width:12px"></div>
+      </div>
+    </header>
+
+    <div id="game-wrap">
+      <canvas id="game"></canvas>
+
+      <div class="joystick" id="joystick" aria-hidden="true">
+        <div class="joy-base"></div>
+        <div class="joy-knob" id="joyKnob">➤</div>
+      </div>
+
+      <div class="controls-hint">Use joystick or arrow keys / WASD</div>
+    </div>
+
+    <footer>Cat in Space — collect coins, buy speed. Saved in your browser.</footer>
+  </div>
+
+  <!-- Shop Modal -->
+  <div class="modal" id="shopModal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-backdrop" id="modalBackdrop"></div>
+    <div class="modal-card" role="document">
+      <h3 style="margin:0 0 6px 0;">Space Shop</h3>
+      <div class="muted">Upgrade your cat's speed so you can collect coins faster.</div>
+
+      <div class="shop-row">
+        <div>
+          <div style="font-weight:700;">Speed Upgrade</div>
+          <div class="muted" id="speedInfo">Level 0 — base speed</div>
+        </div>
+        <div style="text-align:right;">
+          <div style="font-weight:700; color:var(--accent);" id="speedCost">Cost: 50</div>
+          <button id="buySpeedBtn">Buy</button>
+        </div>
+      </div>
+
+      <div style="margin-top:14px; display:flex; justify-content:flex-end; gap:8px;">
+        <button id="closeShop">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ====== Game configuration and state (persisted) ======
+    const STORAGE_KEYS = {
+      money: 'cat_space_money_v1',
+      speedLevel: 'cat_space_speed_level_v1'
+    };
+    // Base speed in pixels per second
+    const BASE_SPEED = 180;
+    // Each level multiplies speed by this factor
+    const SPEED_MULT = 1.25;
+    // Initial cost for level 1
+    const BASE_COST = 50;
+
+    // Load persistent state
+    let money = parseInt(localStorage.getItem(STORAGE_KEYS.money) || '0', 10);
+    let speedLevel = parseInt(localStorage.getItem(STORAGE_KEYS.speedLevel) || '0', 10);
+    // Derived
+    function getPlayerSpeed() { return BASE_SPEED * Math.pow(SPEED_MULT, speedLevel); }
+    function upgradeCost(level) { return Math.floor(BASE_COST * Math.pow(2, level)); }
+
+    // ====== Canvas and rendering ======
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d', { alpha: false }); // opaque for performance
+    let width = 800, height = 600;
+    function resizeCanvas(){
+      const wrap = document.getElementById('game-wrap');
+      const maxW = Math.min(window.innerWidth - 40, 1100);
+      const maxH = Math.max(window.innerHeight - 180, 300);
+      // keep 16:9-ish within bounds
+      width = Math.min(maxW, 1100);
+      height = Math.min(maxH, 800);
+      canvas.width = Math.floor(width * devicePixelRatio);
+      canvas.height = Math.floor(height * devicePixelRatio);
+      canvas.style.width = width + 'px';
+      canvas.style.height = height + 'px';
+      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Starfield
+    const stars = [];
+    function initStars(){
+      stars.length = 0;
+      const count = Math.floor((width * height) / 2500);
+      for(let i=0;i<count;i++){
+        stars.push({
+          x: Math.random()*width,
+          y: Math.random()*height,
+          r: Math.random()*1.6 + 0.2,
+          twinkle: Math.random()*0.8 + 0.2
+        });
+      }
+    }
+    initStars();
+
+    // ====== Player (cat) ======
+    const player = {
+      x: width/2,
+      y: height/2,
+      radius: 20,
+      speed: getPlayerSpeed(),
+      rotation: 0
+    };
+
+    // Use a cute drawn cat via canvas path (simple)
+    function drawCat(x,y,r,rot){
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(rot);
+      // body circle
+      ctx.fillStyle = '#ffd166';
+      ctx.beginPath();
+      ctx.ellipse(0, 0, r, r*0.8, 0, 0, Math.PI*2);
+      ctx.fill();
+      // head
+      ctx.fillStyle = '#ffb966';
+      ctx.beginPath();
+      ctx.arc(0, -r*0.85, r*0.6, 0, Math.PI*2);
+      ctx.fill();
+      // ears
+      ctx.fillStyle = '#ffb966';
+      ctx.beginPath();
+      ctx.moveTo(-r*0.35, -r*1.3);
+      ctx.lineTo(-r*0.6, -r*0.45);
+      ctx.lineTo(-r*0.12, -r*0.8);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(r*0.35, -r*1.3);
+      ctx.lineTo(r*0.6, -r*0.45);
+      ctx.lineTo(r*0.12, -r*0.8);
+      ctx.fill();
+      // eyes
+      ctx.fillStyle = '#333';
+      ctx.beginPath();
+      ctx.arc(-r*0.18, -r*0.85, r*0.08, 0, Math.PI*2);
+      ctx.arc(r*0.18, -r*0.85, r*0.08, 0, Math.PI*2);
+      ctx.fill();
+      // mouth
+      ctx.strokeStyle = '#333';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-r*0.06, -r*0.7);
+      ctx.quadraticCurveTo(0, -r*0.65, r*0.06, -r*0.7);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ====== Coins (money) ======
+    const coins = [];
+    const COIN_COUNT = 10;
+    function spawnCoin(){
+      // spawn somewhere not overlapping player
+      for(let attempts=0; attempts<20; attempts++){
+        const r = 12;
+        const x = Math.random()*(width - 2*r) + r;
+        const y = Math.random()*(height - 2*r) + r;
+        const dx = x - player.x, dy = y - player.y;
+        if(Math.hypot(dx,dy) > player.radius + 60){
+          coins.push({ x, y, r, wobble: Math.random()*Math.PI*2 });
+          return;
+        }
+      }
+      // fallback
+      coins.push({ x:Math.random()*(width-40)+20, y:Math.random()*(height-40)+20, r:12, wobble:0 });
+    }
+    for(let i=0;i<COIN_COUNT;i++) spawnCoin();
+
+    // Draw coin
+    function drawCoin(c){
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      const wob = Math.sin(perfTime/300 + c.wobble)*2;
+      // glow
+      const g = ctx.createRadialGradient(0,0,c.r*0.2, 0,0,c.r*1.6);
+      g.addColorStop(0, 'rgba(255,220,90,0.9)');
+      g.addColorStop(0.6, 'rgba(255,200,60,0.6)');
+      g.addColorStop(1, 'rgba(255,160,30,0.03)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(0,0,c.r+wob,0,Math.PI*2);
+      ctx.fill();
+      // $ sign
+      ctx.fillStyle = '#5a3b00';
+      ctx.font = `${c.r}px serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('$', 0, 0);
+      ctx.restore();
+    }
+
+    // ====== Joystick ======
+    const joystick = document.getElementById('joystick');
+    const knob = document.getElementById('joyKnob');
+    let joyActive = false;
+    let joyBase = { x: 70, y: 70 }; // center in joystick div
+    let joyMax = 50;
+    let joyVector = { x:0, y:0 };
+
+    function setKnobPos(px,py){
+      knob.style.transform = `translate(${px}px, ${py}px)`;
+    }
+    // compute knob relative pos constrained to radius
+    function updateJoystickFromPoint(clientX, clientY){
+      const rect = joystick.getBoundingClientRect();
+      const cx = rect.left + rect.width/2;
+      const cy = rect.top + rect.height/2;
+      let dx = clientX - cx;
+      let dy = clientY - cy;
+      const dist = Math.hypot(dx,dy);
+      const max = joyMax;
+      if(dist > max){
+        dx = dx / dist * max;
+        dy = dy / dist * max;
+      }
+      setKnobPos(dx + 'px', dy + 'px');
+      joyVector.x = (dx / max) || 0;
+      joyVector.y = (dy / max) || 0;
+    }
+
+    // pointer events for desktop & touch
+    function onJoyPointerDown(e){
+      joyActive = true;
+      joystick.setPointerCapture(e.pointerId);
+      updateJoystickFromPoint(e.clientX, e.clientY);
+      knob.style.transition = 'none';
+    }
+    function onJoyPointerMove(e){
+      if(!joyActive) return;
+      updateJoystickFromPoint(e.clientX, e.clientY);
+    }
+    function onJoyPointerUp(e){
+      joyActive = false;
+      joyVector.x = 0; joyVector.y = 0;
+      knob.style.transition = '';
+      setKnobPos('0px','0px');
+      try{ joystick.releasePointerCapture(e.pointerId); } catch(_) {}
+    }
+    joystick.addEventListener('pointerdown', onJoyPointerDown);
+    joystick.addEventListener('pointermove', onJoyPointerMove);
+    window.addEventListener('pointerup', onJoyPointerUp);
+
+    // Keyboard controls (WASD & arrows)
+    const keyState = { up:false, down:false, left:false, right:false };
+    window.addEventListener('keydown', (e)=>{
+      if(e.repeat) return;
+      if(e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keyState.up = true;
+      if(e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keyState.down = true;
+      if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keyState.left = true;
+      if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keyState.right = true;
+    });
+    window.addEventListener('keyup', (e)=>{
+      if(e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') keyState.up = false;
+      if(e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') keyState.down = false;
+      if(e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') keyState.left = false;
+      if(e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') keyState.right = false;
+    });
+
+    // ====== HUD bindings and shop ======
+    const moneyEl = document.getElementById('money');
+    const scoreEl = document.getElementById('score');
+    function refreshHUD(){
+      moneyEl.textContent = money;
+      scoreEl.textContent = collected;
+      document.getElementById('speedInfo').textContent = `Level ${speedLevel} — speed ${Math.round(getPlayerSpeed())} px/s`;
+      document.getElementById('speedCost').textContent = `Cost: ${upgradeCost(speedLevel)}`;
+      document.getElementById('buySpeedBtn').disabled = money < upgradeCost(speedLevel);
+    }
+
+    document.getElementById('shopBtn').addEventListener('click', ()=> openShop());
+    document.getElementById('closeShop').addEventListener('click', ()=> closeShop());
+    document.getElementById('modalBackdrop').addEventListener('click', ()=> closeShop());
+    document.getElementById('buySpeedBtn').addEventListener('click', ()=>{
+      const cost = upgradeCost(speedLevel);
+      if(money >= cost){
+        money -= cost;
+        speedLevel += 1;
+        player.speed = getPlayerSpeed();
+        saveState();
+        spawnCoin(); spawnCoin(); // spawn a couple as a "reward" for new speed (optional)
+        refreshHUD();
+      } else {
+        alert('Not enough money!');
+      }
+    });
+
+    function openShop(){
+      document.getElementById('shopModal').classList.add('show');
+      document.getElementById('shopModal').setAttribute('aria-hidden','false');
+      refreshHUD();
+    }
+    function closeShop(){
+      document.getElementById('shopModal').classList.remove('show');
+      document.getElementById('shopModal').setAttribute('aria-hidden','true');
+      saveState();
+    }
+
+    // ====== Game loop & logic ======
+    let lastTime = performance.now();
+    let perfTime = 0;
+    let collected = 0;
+    function saveState(){
+      localStorage.setItem(STORAGE_KEYS.money, money.toString());
+      localStorage.setItem(STORAGE_KEYS.speedLevel, speedLevel.toString());
+    }
+
+    function tick(time){
+      const dt = Math.min((time - lastTime)/1000, 0.05); // clamp dt
+      lastTime = time;
+      perfTime = time;
+
+      // Movement input: joystick preferred; if no joystick and keyboard used, use that vector
+      let inputX = joyVector.x, inputY = joyVector.y;
+      if(!joyActive && Math.abs(inputX) < 1e-3 && Math.abs(inputY) < 1e-3){
+        // keyboard fallback
+        inputX = (keyState.right ? 1 : 0) - (keyState.left ? 1 : 0);
+        inputY = (keyState.down ? 1 : 0) - (keyState.up ? 1 : 0);
+        if(inputX !== 0 || inputY !== 0){
+          const mag = Math.hypot(inputX,inputY);
+          inputX/=mag; inputY/=mag;
+        }
+      }
+
+      // Update player speed in case it changed
+      player.speed = getPlayerSpeed();
+
+      // Velocity & position
+      player.x += inputX * player.speed * dt;
+      player.y += inputY * player.speed * dt;
+      // clamp to bounds
+      player.x = Math.max(player.radius, Math.min(width - player.radius, player.x));
+      player.y = Math.max(player.radius, Math.min(height - player.radius, player.y));
+      if(inputX !== 0 || inputY !== 0){
+        player.rotation = Math.atan2(inputY, inputX);
+      }
+
+      // Coin collection
+      for(let i = coins.length-1; i>=0; i--){
+        const c = coins[i];
+        const dx = c.x - player.x, dy = c.y - player.y;
+        const dist = Math.hypot(dx,dy);
+        if(dist < c.r + player.radius*0.7){
+          // collect
+          coins.splice(i,1);
+          money += 10;
+          collected += 1;
+          // small reward: spawn a new coin
+          spawnCoin();
+          // visual/audio feedback (simple)
+          // (We won't play audio to keep things simple and cross-platform)
+        }
+      }
+
+      // Draw
+      // Background (clear)
+      ctx.fillStyle = '#05021a';
+      ctx.fillRect(0,0,width,height);
+
+      // Stars
+      for(const s of stars){
+        // twinkle
+        const alpha = 0.5 + 0.5*Math.sin(perfTime/1000 * s.twinkle + s.x*0.01);
+        ctx.fillStyle = `rgba(255,255,255,${alpha*0.9})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI*2);
+        ctx.fill();
+      }
+
+      // Coins
+      for(const c of coins) drawCoin(c);
+
+      // Player (cat)
+      drawCat(player.x, player.y, player.radius, player.rotation);
+
+      // HUD overlays (small)
+      ctx.save();
+      ctx.fillStyle = 'rgba(255,255,255,0.06)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+      ctx.restore();
+
+      refreshHUD();
+      requestAnimationFrame(tick);
+    }
+
+    // Initialize positions relative to canvas size
+    function resetForSize(){
+      player.x = width/2;
+      player.y = height/2;
+      // reposition coins
+      coins.length = 0;
+      for(let i=0;i<COIN_COUNT;i++) spawnCoin();
+      initStars();
+    }
+
+    // Setup initial state and start loop
+    // Restore saved values into UI
+    document.getElementById('money').textContent = money;
+    document.getElementById('score').textContent = collected;
+    player.speed = getPlayerSpeed();
+    refreshHUD();
+
+    // Fix joystick placement after layout
+    function computeJoyMetrics(){
+      const rect = joystick.getBoundingClientRect();
+      // set center reference (not strictly needed because we compute center on the fly)
+      joyMax = Math.min(rect.width, rect.height)/2 - 16;
+    }
+    setTimeout(()=>{ computeJoyMetrics(); }, 100);
+    window.addEventListener('resize', computeJoyMetrics);
+
+    // make joystick keyboard-friendly on big screens: clicking base resets pointer
+    joystick.addEventListener('touchstart', (e)=> e.preventDefault(), {passive:false});
+
+    // initial layout dependent reset
+    resetForSize();
+
+    // Start loop
+    requestAnimationFrame((t)=>{
+      lastTime = t;
+      requestAnimationFrame(tick);
+    });
+
+    // Expose a small reset (dev)
+    window.__catspace = { reset: ()=>{ money=0; speedLevel=0; saved=false; saveState(); location.reload(); } };
+
+    // On visibility change, save
+    document.addEventListener('visibilitychange', ()=>{
+      if(document.hidden) saveState();
+    });
+
+  </script>
+</body>
+</html>
